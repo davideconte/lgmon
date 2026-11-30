@@ -46,6 +46,11 @@ enum Settings {
         get { d.object(forKey: "volumeKeys") as? Bool ?? true }
         set { d.set(newValue, forKey: "volumeKeys") }
     }
+    /// Set once the monitor refuses the signed manifest (webOS update of November 2026).
+    static var unsignedManifest: Bool {
+        get { d.bool(forKey: "unsignedManifest") }
+        set { d.set(newValue, forKey: "unsignedManifest") }
+    }
     static var match: String { d.string(forKey: "match") ?? "LG" }
 
     static var openAtLogin: Bool {

@@ -114,8 +114,26 @@ final class Monitor {
         return try await open(d)
     }
 
+    /// Pairs, and recovers on its own from the two ways pairing breaks:
+    /// - a firmware update blacklists the signed manifest: switch to the unsigned one, keep the key;
+    /// - the monitor forgot us (reset, "delete connected devices"): drop the dead key and ask again.
     private func open(_ d: Device) async throws -> WebOSClient {
-        let c = WebOSClient(host: d.ip, clientKey: Store.key(for: d))
+        let signed = !Settings.unsignedManifest
+        do {
+            return try await attempt(d, signed: signed)
+        } catch WebOSError.signatureBlocked where signed {
+            log("signed manifest blacklisted: switching to the unsigned one")
+            Settings.unsignedManifest = true
+            return try await open(d)
+        } catch WebOSError.pairingRejected(let why) where Store.key(for: d) != nil {
+            log("saved key refused (\(why)): pairing again")
+            Store.removeKey(for: d)
+            return try await attempt(d, signed: !Settings.unsignedManifest)
+        }
+    }
+
+    private func attempt(_ d: Device, signed: Bool) async throws -> WebOSClient {
+        let c = WebOSClient(host: d.ip, clientKey: Store.key(for: d), signed: signed)
         c.onPairingPrompt = { [weak self] in
             self?.status = .pairing
             self?.onPairingPrompt?()

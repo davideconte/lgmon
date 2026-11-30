@@ -4,14 +4,17 @@ import Foundation
 /// Port 3001 (TLS, self-signed certificate), JSON messages matched by id.
 enum WebOSError: LocalizedError {
     case notConnected
-    case pairingRejected
+    case pairingRejected(String)
+    /// webOS updates (late 2026) refuse the old LG test signature used by every open source remote.
+    case signatureBlocked
     case timeout
     case failed(String)
 
     var errorDescription: String? {
         switch self {
         case .notConnected: return "not connected"
-        case .pairingRejected: return "pairing rejected on the monitor"
+        case .pairingRejected(let why): return "pairing rejected on the monitor (\(why))"
+        case .signatureBlocked: return "the monitor refuses the signed manifest"
         case .timeout: return "the monitor did not answer"
         case .failed(let m): return m
         }
@@ -33,9 +36,13 @@ final class WebOSClient: NSObject, URLSessionWebSocketDelegate {
     private var subscriptions: [String: ([String: Any]) -> Void] = [:]
     private(set) var isOpen = false
 
-    init(host: String, clientKey: String?) {
+    /// Unsigned: newer webOS firmware blacklists the signature, and accepts the plain manifest.
+    let signed: Bool
+
+    init(host: String, clientKey: String?, signed: Bool) {
         self.host = host
         self.clientKey = clientKey
+        self.signed = signed
         super.init()
         session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
     }
@@ -56,7 +63,7 @@ final class WebOSClient: NSObject, URLSessionWebSocketDelegate {
         var payload: [String: Any] = [
             "forcePairing": false,
             "pairingType": "PROMPT",
-            "manifest": Manifest.value,
+            "manifest": Manifest.value(signed: signed),
         ]
         if let clientKey { payload["client-key"] = clientKey }
         let message: [String: Any] = ["type": "register", "id": "register_0", "payload": payload]
@@ -180,7 +187,10 @@ final class WebOSClient: NSObject, URLSessionWebSocketDelegate {
             if type == "registered", let key = payload["client-key"] as? String {
                 registerDone?(.success(key)); registerDone = nil
             } else if type == "error" {
-                registerDone?(.failure(WebOSError.pairingRejected)); registerDone = nil
+                let why = obj["error"] as? String ?? "error"
+                log("register error: \(why)")
+                let err: WebOSError = why.lowercased().contains("blacklisted") ? .signatureBlocked : .pairingRejected(why)
+                registerDone?(.failure(err)); registerDone = nil
             } else if type == "response", payload["pairingType"] as? String == "PROMPT", clientKey == nil {
                 DispatchQueue.main.async { self.onPairingPrompt?() }
             }
@@ -248,7 +258,15 @@ enum Manifest {
         "2DXzdKX9NmmyqzJ3o/0lkk/N97gfVRLW5hA29yeAwaCViZNCP8iC9aO0q9fQoj" +
         "oa7NQnAtw=="
 
-    static let value: [String: Any] = [
+    static func value(signed: Bool) -> [String: Any] {
+        guard !signed else { return full }
+        var m = full
+        m["signatures"] = nil
+        m["signed"] = nil
+        return m
+    }
+
+    private static let full: [String: Any] = [
         "appVersion": "1.1",
         "manifestVersion": 1,
         "deviceName": "lgmon",

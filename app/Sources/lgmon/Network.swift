@@ -37,6 +37,13 @@ enum Store {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keysURL.path)
     }
 
+    static func removeKey(for d: Device) {
+        var all = keys()
+        all[d.ip] = nil
+        if let mac = d.mac { all[mac] = nil }
+        try? JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted]).write(to: keysURL)
+    }
+
     private static func keys() -> [String: String] {
         guard let data = try? Data(contentsOf: keysURL),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return [:] }

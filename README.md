@@ -115,6 +115,12 @@ cd lgmon/app && ./build.sh          # build/lgmon.app, signed with your Develope
 ## Troubleshooting
 
 <details>
+<summary><b>"Pairing rejected" after a monitor update</b></summary>
+
+Firmware updates from November 2026 refuse the signed manifest that open source webOS remotes have always sent (`403 Pairing rejected: blacklisted certificate detected`). From v0.1.7 lgmon notices this, switches to the plain manifest and keeps your existing pairing, so there is nothing to do: update and it reconnects. The CLI does the same and shares the app's pairing, so the monitor asks only once.
+</details>
+
+<details>
 <summary><b>"No LG webOS monitor found"</b></summary>
 
 Mac and monitor must be on the same network and subnet, the monitor must be on, and lgmon needs **Local Network** permission (System Settings → Privacy & Security → Local Network). Some routers block multicast between Wi-Fi and Ethernet: in that case pin the IP once with the CLI, `lgmon use 192.168.x.y`, and the app will use it too.

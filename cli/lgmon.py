@@ -113,12 +113,49 @@ def find_device(pinned=None):
 
 # connection -----------------------------------------------------------------
 
-async def _connect(ip):
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+UNSIGNED_FLAG = CONFIG_DIR / "unsigned-manifest"
+APP_KEYS_FILE = CONFIG_DIR / "keys.json"
+
+
+def _app_key():
+    """The menu bar app's pairing key (keys.json, by MAC or IP), if any."""
+    try:
+        keys = json.loads(APP_KEYS_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+    dev = load_device()
+    return keys.get(dev.get("mac") or "") or keys.get(dev.get("ip") or "")
+
+
+async def _open(ip, signed):
     client = await WebOsClient.create(ip, key_file_path=str(KEY_FILE), ping_interval=None,
                                       states=[], connect_retry_attempts=1)
+    shared = _app_key()
+    if shared:
+        client.client_key = shared  # one pairing for app and CLI: no second prompt on the monitor
+    if not signed:
+        # webOS updates (November 2026) blacklist the old LG test signature: send the plain manifest
+        client.manifest = {k: v for k, v in client.manifest.items() if k not in ("signatures", "signed")}
     await client.connect()
+    # with a saved key bscpylgtv doesn't notice a refused registration: check with a real call
+    try:
+        await client.get_audio_status()
+    except Exception:
+        await client.disconnect()
+        raise LgmonError("registration refused")
     return client
+
+
+async def _connect(ip):
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    if UNSIGNED_FLAG.exists():
+        return await _open(ip, signed=False)
+    try:
+        return await _open(ip, signed=True)
+    except Exception:
+        client = await _open(ip, signed=False)
+        UNSIGNED_FLAG.touch()
+        return client
 
 
 async def connect():
